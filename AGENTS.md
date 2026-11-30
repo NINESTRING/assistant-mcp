@@ -48,6 +48,17 @@ A personal assistant MCP server, after https://docs.nestjs.com/tutorials/mcp-ser
 
 This project is ESM: relative imports end in `.js`, and `__dirname` doesn't exist (use `import.meta.dirname`).
 
+## Workflow for new features
+
+For a new feature or a change that spans several files, follow these steps before writing code:
+
+1. Spec: briefly write down the goal, the behaviour, the edge cases and what is out of scope, and get my confirmation.
+2. Plan: list the files you will touch and the small steps you will take, and get my approval.
+3. Implement: work step by step, and write the tests first where you can.
+4. Verify: run the tests and show the results before saying the work is done.
+
+Skip this for bug fixes and one- or two-line changes.
+
 ## Commits
 
 Commit messages follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): description`, with the type in English (`feat`, `fix`, `refactor`, `build`, `docs`, `chore`, ...) and the description and body in Korean. A change that breaks existing setups (a renamed environment variable, a renamed tool) gets `!` after the type and a `BREAKING CHANGE:` footer saying what to change.
