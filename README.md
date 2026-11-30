@@ -1,6 +1,6 @@
 # assistant-mcp
 
-AI 어시스턴트가 개인 비서로 일할 때 쓰는 **MCP 서버**입니다. 첫 번째 기능은 지출 관리입니다. 카드 명세서를 주면 정리해서 DB에 쌓아 두고, 언제든 "이번 달 지출 분석해 줘"라고 물어볼 수 있습니다.
+AI 어시스턴트가 개인 비서로 일할 때 쓰는 **MCP 서버**입니다. 지출 관리와 일기를 제공합니다. 카드 명세서를 주면 정리해서 DB에 쌓아 두고 "이번 달 지출 분석해 줘"라고 물어볼 수 있고, 오늘 한 일을 말해 두면 나중에 "최근 미용실 언제 갔었지?"라고 물어볼 수 있습니다.
 
 NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고, 구조는 [NestJS MCP 서버 튜토리얼](https://docs.nestjs.com/tutorials/mcp-server)을 따릅니다.
 
@@ -35,6 +35,10 @@ NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고,
 | `list-recurring` | Tool (읽기) | 매달 같은 금액으로 나가는 구독 같은 정기 결제 찾기 |
 | `set-merchant-category` | Tool (쓰기) | 가맹점 카테고리를 바꾸고 과거 거래에도 반영 |
 | `analyze-month` | Prompt | 월간 분석 리포트 형식 |
+| `write-diary` | Tool (쓰기) | 하루 한 일을 사용자 문장 그대로, 검색용 태그와 함께 저장 |
+| `search-diary` | Tool (읽기) | 키워드(동의어 여러 개)와 기간으로 일기 조회, 최신순 |
+| `update-diary-entry` | Tool (쓰기) | 일기 한 건 수정 |
+| `delete-diary-entry` | Tool (쓰기) | 일기 한 건 삭제 |
 
 ## 설계에서 신경 쓴 점
 
@@ -44,6 +48,7 @@ NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고,
 - **모든 쿼리는 사용자 단위로 격리됩니다.** 사용자 조건은 조회 후 검사가 아니라 SQL의 `WHERE` 절에 들어갑니다. AI가 어떤 인자를 넘기든 다른 사용자의 데이터에는 닿지 않습니다.
 - **카드 번호 전체는 저장하지 않습니다.** 카드는 "신한 1234"처럼 카드사와 끝 4자리 라벨로만 받습니다.
 - **금액은 원화 정수입니다.** 취소와 환불은 음수로 저장되어 합계에서 자동으로 빠집니다.
+- **일기는 키워드 + 태그로 찾습니다.** "머리 잘랐다"처럼 본문에 없는 단어로도 찾을 수 있도록, 저장할 때 AI가 `미용실`, `머리` 같은 태그를 붙이고, 물어볼 때는 동의어 여러 개로 검색합니다.
 
 ## 연결 방식
 
@@ -52,7 +57,7 @@ NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고,
 | stdio | `node dist/stdio.js` | 없음 (로컬 프로세스) | 환경변수 `ASSISTANT_OWNER` |
 | HTTP | `POST /mcp` | OAuth 2.1 액세스 토큰 (JWT) | 토큰의 `sub` |
 
-HTTP에서 읽기는 `spending:read`, 쓰기 Tool은 `spending:write` 스코프가 필요합니다.
+HTTP에서 모든 요청은 `spending:read`, 지출 쓰기 Tool은 `spending:write`, 일기 Tool은 `diary:read`와 `diary:write` 스코프가 필요합니다.
 
 ## 시작하기
 
@@ -79,6 +84,8 @@ claude mcp add assistant --env ASSISTANT_OWNER=me -- node /절대/경로/assista
 - "이번 달 지출 분석해 줘"
 - "지난달보다 뭘 더 썼어?"
 - "쿠팡은 생활 카테고리로 바꿔 줘"
+- "오늘 미용실 가서 머리 자르고 친구랑 저녁 먹었어"
+- "최근 미용실 언제 갔었지?"
 
 ### 다른 MCP 클라이언트
 
@@ -104,13 +111,15 @@ src/
 ├── stdio.ts                 stdio 진입점
 ├── app.module.ts            설정, DB, MCP 모듈 조립
 ├── config.ts                환경변수 스키마 (Zod)
-├── auth/                    JWT 액세스 토큰 검증
+├── auth/                    JWT 액세스 토큰 검증, 호출한 사용자 식별
 ├── database/schema.ts       테이블 정의 (Drizzle)
 └── spending/                지출 관리 도메인
     ├── spending.tools.ts    Tool과 Prompt 정의
     ├── spending.service.ts  저장, 조회, 집계 쿼리
-    ├── owner.decorator.ts   호출한 사용자 식별
     └── categories.ts        카테고리 목록
+└── diary/                   일기 도메인
+    ├── diary.tools.ts       Tool 정의
+    └── diary.service.ts     저장, 검색 쿼리
 ```
 
 스키마를 바꾼 뒤에는 마이그레이션을 만들고 적용합니다.

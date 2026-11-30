@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { date, index, integer, pgTable, primaryKey, text, timestamp, unique } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
@@ -45,3 +46,19 @@ export const merchantCategories = pgTable(
 );
 
 export type Transaction = typeof transactions.$inferSelect;
+
+/** What the owner did on a day, in their own words. */
+export const diaryEntries = pgTable(
+  'diary_entries',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    ownerId: text('owner_id').notNull(),
+    // The day it happened: a calendar day, no time zone.
+    happenedOn: date('happened_on', { mode: 'string' }).notNull(),
+    content: text('content').notNull(),
+    // Words to find the entry by that its text may not contain, such as 미용실 for "머리 잘랐다".
+    tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('diary_entries_owner_id_happened_on_idx').on(table.ownerId, table.happenedOn)],
+);
