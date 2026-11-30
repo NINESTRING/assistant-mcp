@@ -1,0 +1,14 @@
+.git
+.github
+.agents
+.claude
+node_modules
+dist
+coverage
+Dockerfile
+.dockerignore
+README.md
+AGENTS.md
+CLAUDE.md
+.env*
+.DS_Store

@@ -113,6 +113,12 @@ claude mcp add assistant --env ASSISTANT_OWNER=me -- node /절대/경로/assista
 }
 ```
 
+## 배포
+
+`main`에 push하면 GitHub Actions(`.github/workflows/image.yml`)가 linux/arm64와 linux/amd64 이미지를 빌드해 `ghcr.io/ninestring/assistant-mcp:YYYY.MM.DD.N`으로 올리고, homelab-gitops의 `kubernetes/apps/assistant/deployment.yaml` 이미지 태그를 그 버전으로 바꿉니다. `latest` 태그는 쓰지 않습니다. 태그를 바꾸는 데는 이 레포의 `GITOPS_DEPLOY_KEY` 시크릿(homelab-gitops에 쓰기 권한이 있는 deploy key의 개인키)이 필요합니다.
+
+컨테이너는 `node` 사용자로 `PORT`(기본 3000)에서 HTTP 서버를 띄웁니다. 마이그레이션은 같은 이미지에서 `node dist/migrate.js`로 적용하며, `DATABASE_URL`만 있으면 됩니다. Kubernetes에서는 initContainer로 실행합니다. 서버에 필요한 환경변수는 `src/config.ts`에 있고, 컨테이너에는 `.env` 파일 대신 환경변수로 넣습니다.
+
 ## 프로젝트 구조
 
 ```
