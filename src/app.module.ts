@@ -10,6 +10,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { envSchema, type Env } from './config.js';
 import { DiaryModule } from './diary/diary.module.js';
 import { SpendingModule } from './spending/spending.module.js';
+import { WorkoutsModule } from './workouts/workouts.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -42,14 +43,14 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
         name: 'assistant',
         version: '0.1.0',
         instructions:
-          "The user's personal assistant. Card spending: when they give you a card statement, turn every line into a transaction and store them with import-transactions. For questions about a month, use summarize-spending and compare-months, and report the numbers they return rather than adding transactions up yourself. Diary: when they tell you what they did, store it with write-diary in their own words; when they ask when they last did something or what they did on some days, answer from search-diary, never from memory.",
-        include: [SpendingModule, DiaryModule],
+          "The user's personal assistant. Card spending: when they give you a card statement, turn every line into a transaction and store them with import-transactions. For questions about a month, use summarize-spending and compare-months, and report the numbers they return rather than adding transactions up yourself. Diary: when they tell you what they did, store it with write-diary in their own words; when they ask when they last did something or what they did on some days, answer from search-diary, never from memory. Workouts: when they tell you about a run or a yoga class, store it with log-workout, and with write-diary too when they are telling you about their day. For records and statistics use personal-records and summarize-workouts, and report the numbers they return.",
+        include: [SpendingModule, DiaryModule, WorkoutsModule],
         http: { allowedHosts: config.get('MCP_ALLOWED_HOSTS', { infer: true }) },
         auth: {
           verifier,
           resource: config.get('MCP_RESOURCE', { infer: true }),
           authorizationServers: [config.get('OIDC_ISSUER', { infer: true })],
-          scopesSupported: ['spending:read', 'spending:write', 'diary:read', 'diary:write'],
+          scopesSupported: ['spending:read', 'spending:write', 'diary:read', 'diary:write', 'workouts:read', 'workouts:write'],
           // Every request, from the first, needs the read scope.
           requiredScopes: ['spending:read'],
           resourceName: 'Assistant',
@@ -58,6 +59,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
     SpendingModule,
     DiaryModule,
+    WorkoutsModule,
   ],
 })
 export class AppModule {}

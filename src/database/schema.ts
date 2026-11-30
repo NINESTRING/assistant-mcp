@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { date, index, integer, pgTable, primaryKey, text, timestamp, unique } from 'drizzle-orm/pg-core';
+import { check, date, index, integer, pgTable, primaryKey, text, timestamp, unique } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -61,4 +61,32 @@ export const diaryEntries = pgTable(
     createdAt: at('created_at').notNull().defaultNow(),
   },
   (table) => [index('diary_entries_owner_id_happened_on_idx').on(table.ownerId, table.happenedOn)],
+);
+
+/** One workout: a run with its distance and time, or a yoga class attended. */
+export const workouts = pgTable(
+  'workouts',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    ownerId: text('owner_id').notNull(),
+    doneOn: date('done_on', { mode: 'string' }).notNull(),
+    // One of WORKOUT_KINDS in src/workouts/workouts.service.ts.
+    kind: text('kind').notNull(),
+    distanceM: integer('distance_m'),
+    durationS: integer('duration_s'),
+    memo: text('memo'),
+    // What makes two logs the same workout: a retry stores nothing.
+    dedupeKey: text('dedupe_key').notNull(),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    unique('workouts_owner_id_dedupe_key_unique').on(table.ownerId, table.dedupeKey),
+    index('workouts_owner_id_done_on_idx').on(table.ownerId, table.doneOn),
+    check(
+      'workouts_running_has_distance_and_duration',
+      sql`${table.kind} <> 'running' or (${table.distanceM} is not null and ${table.durationS} is not null)`,
+    ),
+    check('workouts_distance_m_positive', sql`${table.distanceM} > 0`),
+    check('workouts_duration_s_positive', sql`${table.durationS} > 0`),
+  ],
 );

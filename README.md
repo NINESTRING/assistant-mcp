@@ -1,6 +1,6 @@
 # assistant-mcp
 
-AI 어시스턴트가 개인 비서로 일할 때 쓰는 **MCP 서버**입니다. 지출 관리와 일기를 제공합니다. 카드 명세서를 주면 정리해서 DB에 쌓아 두고 "이번 달 지출 분석해 줘"라고 물어볼 수 있고, 오늘 한 일을 말해 두면 나중에 "최근 미용실 언제 갔었지?"라고 물어볼 수 있습니다.
+AI 어시스턴트가 개인 비서로 일할 때 쓰는 **MCP 서버**입니다. 지출 관리, 일기, 운동 기록을 제공합니다. 카드 명세서를 주면 정리해서 DB에 쌓아 두고 "이번 달 지출 분석해 줘"라고 물어볼 수 있고, 오늘 한 일을 말해 두면 나중에 "최근 미용실 언제 갔었지?"라고 물어볼 수 있습니다. 달리기와 요가를 기록하면 최고 기록과 통계를 알려 줍니다.
 
 NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고, 구조는 [NestJS MCP 서버 튜토리얼](https://docs.nestjs.com/tutorials/mcp-server)을 따릅니다.
 
@@ -39,6 +39,12 @@ NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고,
 | `search-diary` | Tool (읽기) | 키워드(동의어 여러 개)와 기간으로 일기 조회, 최신순 |
 | `update-diary-entry` | Tool (쓰기) | 일기 한 건 수정 |
 | `delete-diary-entry` | Tool (쓰기) | 일기 한 건 삭제 |
+| `log-workout` | Tool (쓰기) | 달리기(거리·시간 필수)나 요가 출석 저장 |
+| `list-workouts` | Tool (읽기) | 기간·종목으로 운동 조회 |
+| `summarize-workouts` | Tool (읽기) | 종목별 횟수, 달리기 총거리·평균 페이스·최장·최고 페이스, 월별 횟수 |
+| `personal-records` | Tool (읽기) | 5K·10K·하프·풀 최고 기록 (해당 거리 +3% 이내 기록만) |
+| `update-workout` | Tool (쓰기) | 운동 한 건 수정 |
+| `delete-workout` | Tool (쓰기) | 운동 한 건 삭제 |
 
 ## 설계에서 신경 쓴 점
 
@@ -49,6 +55,8 @@ NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고,
 - **카드 번호 전체는 저장하지 않습니다.** 카드는 "신한 1234"처럼 카드사와 끝 4자리 라벨로만 받습니다.
 - **금액은 원화 정수입니다.** 취소와 환불은 음수로 저장되어 합계에서 자동으로 빠집니다.
 - **일기는 키워드 + 태그로 찾습니다.** "머리 잘랐다"처럼 본문에 없는 단어로도 찾을 수 있도록, 저장할 때 AI가 `미용실`, `머리` 같은 태그를 붙이고, 물어볼 때는 동의어 여러 개로 검색합니다.
+- **운동 통계는 서버가 계산합니다.** 거리(m)와 시간(초)을 숫자로 저장하고, 페이스와 합계는 SQL로 계산해 `52:30`, `5:15/km`처럼 읽기 쉬운 형태로 돌려줍니다. 종목별 필수 값은 [`src/workouts/workouts.service.ts`](src/workouts/workouts.service.ts)의 `KINDS`에 모여 있어, 종목을 추가할 때 여기에 한 항목을 더합니다.
+- **운동도 다시 넣어도 중복되지 않습니다.** 달리기는 날짜·거리·시간이 같으면, 요가는 같은 날이면 같은 기록으로 봅니다.
 
 ## 연결 방식
 
@@ -57,7 +65,7 @@ NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고,
 | stdio | `node dist/stdio.js` | 없음 (로컬 프로세스) | 환경변수 `ASSISTANT_OWNER` |
 | HTTP | `POST /mcp` | OAuth 2.1 액세스 토큰 (JWT) | 토큰의 `sub` |
 
-HTTP에서 모든 요청은 `spending:read`, 지출 쓰기 Tool은 `spending:write`, 일기 Tool은 `diary:read`와 `diary:write` 스코프가 필요합니다.
+HTTP에서 모든 요청은 `spending:read`, 지출 쓰기 Tool은 `spending:write`, 일기 Tool은 `diary:read`와 `diary:write`, 운동 Tool은 `workouts:read`와 `workouts:write` 스코프가 필요합니다.
 
 ## 시작하기
 
@@ -86,6 +94,8 @@ claude mcp add assistant --env ASSISTANT_OWNER=me -- node /절대/경로/assista
 - "쿠팡은 생활 카테고리로 바꿔 줘"
 - "오늘 미용실 가서 머리 자르고 친구랑 저녁 먹었어"
 - "최근 미용실 언제 갔었지?"
+- "오늘 10키로 52분 30초에 뛰었어", "오늘 요가 다녀왔어"
+- "10K 최고 기록 알려 줘", "이번 달 운동 통계 내 줘"
 
 ### 다른 MCP 클라이언트
 
@@ -120,6 +130,10 @@ src/
 └── diary/                   일기 도메인
     ├── diary.tools.ts       Tool 정의
     └── diary.service.ts     저장, 검색 쿼리
+└── workouts/                운동 기록 도메인
+    ├── workouts.tools.ts    Tool 정의
+    ├── workouts.service.ts  종목 규칙, 저장, 통계, 최고 기록 쿼리
+    └── duration.ts          시간·페이스 변환
 ```
 
 스키마를 바꾼 뒤에는 마이그레이션을 만들고 적용합니다.
