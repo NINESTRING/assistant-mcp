@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+// A line left empty in .env, such as `TELEGRAM_CHAT_ID=`, means the same as no line.
+const optionalText = z.preprocess((value) => (value === '' ? undefined : value), z.string().min(1).optional());
+
 const list = z
   .string()
   .transform((value) => value.split(',').map((item) => item.trim()).filter(Boolean));
@@ -23,8 +26,8 @@ export const envSchema = z.object({
   // Over stdio there is no token: whose data the local user works with.
   ASSISTANT_OWNER: z.string().regex(/^[a-z0-9-]+$/).optional(),
   // Where schedule reminders go: a bot from @BotFather and the chat it writes to. Without both, reminders are off.
-  TELEGRAM_BOT_TOKEN: z.string().min(1).optional(),
-  TELEGRAM_CHAT_ID: z.string().min(1).optional(),
+  TELEGRAM_BOT_TOKEN: optionalText,
+  TELEGRAM_CHAT_ID: optionalText,
 });
 
 export type Env = z.infer<typeof envSchema>;
