@@ -90,3 +90,25 @@ export const workouts = pgTable(
     check('workouts_duration_s_positive', sql`${table.durationS} > 0`),
   ],
 );
+
+/** An appointment at a set time, and when each of its Telegram reminders was sent. */
+export const schedules = pgTable(
+  'schedules',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    ownerId: text('owner_id').notNull(),
+    title: text('title').notNull(),
+    startsAt: at('starts_at').notNull(),
+    place: text('place'),
+    memo: text('memo'),
+    // When the reminder was sent, or a moment before it was due when it was skipped. Null while it is pending.
+    dayBeforeSentAt: at('day_before_sent_at'),
+    hourBeforeSentAt: at('hour_before_sent_at'),
+    createdAt: at('created_at').notNull().defaultNow(),
+  },
+  (table) => [
+    index('schedules_owner_id_starts_at_idx').on(table.ownerId, table.startsAt),
+    // The reminder job looks across every owner by time.
+    index('schedules_starts_at_idx').on(table.startsAt),
+  ],
+);
