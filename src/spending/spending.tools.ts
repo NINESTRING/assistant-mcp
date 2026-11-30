@@ -3,7 +3,7 @@ import { Prompt, Tool, type McpContext } from '@nestjs/mcp';
 import type { PromptMessage } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { CATEGORIES } from './categories.js';
-import { CurrentOwner, type Owner } from './owner.decorator.js';
+import { CurrentOwner, type Owner } from '../auth/owner.decorator.js';
 import { shiftMonth, SpendingService } from './spending.service.js';
 
 const category = z.enum(CATEGORIES);
