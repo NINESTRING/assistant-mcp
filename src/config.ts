@@ -22,6 +22,9 @@ export const envSchema = z.object({
   MCP_ALLOWED_HOSTS: list.default(['localhost', '127.0.0.1', '[::1]']),
   // Over stdio there is no token: whose data the local user works with.
   ASSISTANT_OWNER: z.string().regex(/^[a-z0-9-]+$/).optional(),
+  // Where schedule reminders go: a bot from @BotFather and the chat it writes to. Without both, reminders are off.
+  TELEGRAM_BOT_TOKEN: z.string().min(1).optional(),
+  TELEGRAM_CHAT_ID: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
