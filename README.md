@@ -1,6 +1,6 @@
 # assistant-mcp
 
-AI 어시스턴트가 개인 비서로 일할 때 쓰는 **MCP 서버**입니다. 지출 관리, 일기, 운동 기록을 제공합니다. 카드 명세서를 주면 정리해서 DB에 쌓아 두고 "이번 달 지출 분석해 줘"라고 물어볼 수 있고, 오늘 한 일을 말해 두면 나중에 "최근 미용실 언제 갔었지?"라고 물어볼 수 있습니다. 달리기와 요가를 기록하면 최고 기록과 통계를 알려 줍니다.
+AI 어시스턴트가 개인 비서로 일할 때 쓰는 **MCP 서버**입니다. 지출 관리, 일기, 운동 기록, 일정 알림을 제공합니다. 카드 명세서를 주면 정리해서 DB에 쌓아 두고 "이번 달 지출 분석해 줘"라고 물어볼 수 있고, 오늘 한 일을 말해 두면 나중에 "최근 미용실 언제 갔었지?"라고 물어볼 수 있습니다. 달리기와 요가를 기록하면 최고 기록과 통계를 알려 줍니다.
 
 NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고, 구조는 [NestJS MCP 서버 튜토리얼](https://docs.nestjs.com/tutorials/mcp-server)을 따릅니다.
 
@@ -45,6 +45,10 @@ NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고,
 | `personal-records` | Tool (읽기) | 5K·10K·하프·풀 최고 기록 (해당 거리 +3% 이내 기록만) |
 | `update-workout` | Tool (쓰기) | 운동 한 건 수정 |
 | `delete-workout` | Tool (쓰기) | 운동 한 건 삭제 |
+| `add-schedule` | Tool (쓰기) | 시각이 정해진 약속 저장 (하루 전·한 시간 전 텔레그램 알림) |
+| `list-schedules` | Tool (읽기) | 다가오는 약속 조회, 기간 지정 가능 |
+| `update-schedule` | Tool (쓰기) | 약속 한 건 수정 (시각을 바꾸면 남은 알림이 다시 잡힘) |
+| `delete-schedule` | Tool (쓰기) | 약속 한 건 삭제 |
 
 ## 설계에서 신경 쓴 점
 
@@ -57,6 +61,7 @@ NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고,
 - **일기는 키워드 + 태그로 찾습니다.** "머리 잘랐다"처럼 본문에 없는 단어로도 찾을 수 있도록, 저장할 때 AI가 `미용실`, `머리` 같은 태그를 붙이고, 물어볼 때는 동의어 여러 개로 검색합니다.
 - **운동 통계는 서버가 계산합니다.** 거리(m)와 시간(초)을 숫자로 저장하고, 페이스와 합계는 SQL로 계산해 `52:30`, `5:15/km`처럼 읽기 쉬운 형태로 돌려줍니다. 종목별 필수 값은 [`src/workouts/workouts.service.ts`](src/workouts/workouts.service.ts)의 `KINDS`에 모여 있어, 종목을 추가할 때 여기에 한 항목을 더합니다.
 - **운동도 다시 넣어도 중복되지 않습니다.** 달리기는 날짜·거리·시간이 같으면, 요가는 같은 날이면 같은 기록으로 봅니다.
+- **일정 알림은 한 번씩만 갑니다.** HTTP 서버가 1분마다 보낼 알림을 찾아, DB에서 먼저 선점한 뒤 텔레그램으로 보냅니다. 서버가 재시작되거나 여러 대여도 중복되지 않고, 전송에 실패하면 다음 분에 다시 보냅니다. 하루 전 알림을 놓친 채 한 시간 전이 되면 한 시간 전 알림만 보냅니다. 시각은 한국 시간 기준이고, stdio로 띄운 서버는 알림을 보내지 않습니다.
 
 ## 연결 방식
 
@@ -65,7 +70,7 @@ NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고,
 | stdio | `node dist/stdio.js` | 없음 (로컬 프로세스) | 환경변수 `ASSISTANT_OWNER` |
 | HTTP | `POST /mcp` | OAuth 2.1 액세스 토큰 (JWT) | 토큰의 `sub` |
 
-HTTP에서 모든 요청은 `spending:read`, 지출 쓰기 Tool은 `spending:write`, 일기 Tool은 `diary:read`와 `diary:write`, 운동 Tool은 `workouts:read`와 `workouts:write` 스코프가 필요합니다.
+HTTP에서 모든 요청은 `spending:read`, 지출 쓰기 Tool은 `spending:write`, 일기 Tool은 `diary:read`와 `diary:write`, 운동 Tool은 `workouts:read`와 `workouts:write`, 일정 Tool은 `schedules:read`와 `schedules:write` 스코프가 필요합니다.
 
 ## 시작하기
 
@@ -77,6 +82,8 @@ cp .env.example .env      # DATABASE_URL을 사용할 DB 주소로 수정
 pnpm db:migrate
 pnpm build
 ```
+
+일정 알림을 받으려면 `.env`에 `TELEGRAM_BOT_TOKEN`(@BotFather에서 만든 봇 토큰)과 `TELEGRAM_CHAT_ID`(알림을 받을 채팅 ID)를 넣습니다. 둘 중 하나라도 없으면 알림만 꺼지고 일정 Tool은 그대로 동작합니다.
 
 `pnpm db:migrate`에서 `ECONNREFUSED`가 나오면 `DATABASE_URL`의 호스트·포트에 DB가 열려 있지 않은 것입니다. 사설망 안의 DB라면 포트포워딩이나 VPN이 먼저 연결돼 있어야 합니다.
 
@@ -96,6 +103,7 @@ claude mcp add assistant --env ASSISTANT_OWNER=me -- node /절대/경로/assista
 - "최근 미용실 언제 갔었지?"
 - "오늘 10키로 52분 30초에 뛰었어", "오늘 요가 다녀왔어"
 - "10K 최고 기록 알려 줘", "이번 달 운동 통계 내 줘"
+- "다음 주 화요일 오후 2시 서울정형외과 예약 있어", "이번 주 일정 뭐 있어?"
 
 ### 다른 MCP 클라이언트
 
@@ -123,7 +131,7 @@ claude mcp add assistant --env ASSISTANT_OWNER=me -- node /절대/경로/assista
 
 ```
 src/
-├── main.ts                  HTTP 진입점
+├── main.ts                  HTTP 진입점 (ServerModule: 앱 + 일정 알림 작업)
 ├── stdio.ts                 stdio 진입점
 ├── app.module.ts            설정, DB, MCP 모듈 조립
 ├── config.ts                환경변수 스키마 (Zod)
@@ -140,6 +148,14 @@ src/
     ├── workouts.tools.ts    Tool 정의
     ├── workouts.service.ts  종목 규칙, 저장, 통계, 최고 기록 쿼리
     └── duration.ts          시간·페이스 변환
+└── schedules/               일정 도메인
+    ├── schedules.tools.ts   Tool 정의
+    ├── schedules.service.ts 저장, 조회, 알림 상태
+    └── kst.ts               한국 시간 변환
+└── reminders/               일정 알림 (HTTP 서버에서만)
+    ├── reminder.service.ts  보낼 알림 찾기, 선점, 전송
+    ├── reminder-message.ts  알림 문구
+    └── telegram.client.ts   텔레그램 Bot API
 ```
 
 스키마를 바꾼 뒤에는 마이그레이션을 만들고 적용합니다.

@@ -26,6 +26,7 @@
     "@nestjs/mcp": "^0.0.4",
     "@nestjs/observe": "^0.3.27",
     "@nestjs/platform-node": "^12.6.2",
+    "@nestjs/schedule": "^12.0.4",
     "drizzle-orm": "^1.0.0-rc.6",
     "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
