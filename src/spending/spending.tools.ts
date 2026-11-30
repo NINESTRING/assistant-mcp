@@ -54,12 +54,66 @@ const searchTransactionsSchema = z.object({
   limit: z.number().int().min(1).max(200).default(50).describe('How many transactions to return, newest first'),
 });
 
+// The id column's integer range.
+const transactionId = z
+  .number()
+  .int()
+  .min(1)
+  .max(2_147_483_647)
+  .describe('The id search-transactions returned for the transaction');
+
+const updateTransactionSchema = z
+  .object({
+    id: transactionId,
+    date: day.optional(),
+    merchant: merchant.optional().describe('The merchant as the statement prints it'),
+    amount: transactionSchema.shape.amount.optional(),
+    category: category
+      .optional()
+      .describe("This transaction's category: the merchant's other transactions and later imports keep theirs"),
+    card: transactionSchema.shape.card.nullable().describe('The card label, or null to clear it'),
+    memo: transactionSchema.shape.memo.nullable().describe('The memo, or null to clear it'),
+  })
+  .refine(({ id: _id, ...changes }) => Object.values(changes).some((value) => value !== undefined), {
+    message: 'Pass at least one field to change besides id',
+  });
+
+const deleteTransactionSchema = z.object({ id: transactionId });
+
+const storedTransaction = z.object({
+  id: z.number().int(),
+  date: z.string(),
+  merchant: z.string(),
+  amount: z.number().int(),
+  category: z.string(),
+  card: z.string().nullable(),
+  memo: z.string().nullable(),
+});
+
 const summarizeSpendingSchema = z.object({ month });
 
 const compareMonthsSchema = z.object({
   month,
   baseMonth: month.optional().describe('The month to compare with, as YYYY-MM. Leave it out for the month before'),
 });
+
+const listRecurringSchema = z
+  .object({
+    months: z.number().int().min(3).max(24).default(6).describe('How many months to look at'),
+    through: month
+      .optional()
+      .describe('The last month to look at, as YYYY-MM. Leave it out for the month of the newest transaction'),
+    minMonths: z
+      .number()
+      .int()
+      .min(2)
+      .max(24)
+      .default(3)
+      .describe('In how many of those months a payment must appear to count as recurring'),
+  })
+  .refine(({ months, minMonths }) => minMonths <= months, {
+    message: 'minMonths cannot be more than months',
+  });
 
 const setMerchantCategorySchema = z.object({
   merchant: merchant.describe('The merchant as it appears in the transactions'),
@@ -105,6 +159,38 @@ export class SpendingTools {
   }
 
   @Tool({
+    name: 'update-transaction',
+    description:
+      "Correct one transaction that was stored wrong: pass its id from search-transactions and only the fields to change. Importing the same statement again neither adds the line back nor restores the old values. A changed merchant takes the category it is already filed under, else keeps this transaction's category. `category` changes this one transaction only, for a one-off exception: when a merchant is in the wrong category everywhere, call set-merchant-category instead, which refiles every transaction of the merchant, this one included. Returns the transaction as it is now",
+    inputSchema: updateTransactionSchema,
+    outputSchema: storedTransaction,
+    // It overwrites the fields it is given, and doing it twice changes nothing more.
+    annotations: { destructiveHint: true, idempotentHint: true },
+    scopes: ['spending:write'],
+  })
+  update(
+    { id, ...changes }: z.infer<typeof updateTransactionSchema>,
+    _ctx: McpContext,
+    @CurrentOwner() owner: Owner,
+  ) {
+    return this.spending.update(owner.id, id, changes);
+  }
+
+  @Tool({
+    name: 'delete-transaction',
+    description:
+      'Delete one stored transaction, such as a line that is not on any statement: pass its id from search-transactions. Importing a statement that has the line stores it again, so correct a line that is merely wrong with update-transaction instead. Returns the deleted transaction',
+    inputSchema: deleteTransactionSchema,
+    outputSchema: storedTransaction,
+    // It removes the transaction, and doing it twice removes nothing more.
+    annotations: { destructiveHint: true, idempotentHint: true },
+    scopes: ['spending:write'],
+  })
+  delete({ id }: z.infer<typeof deleteTransactionSchema>, _ctx: McpContext, @CurrentOwner() owner: Owner) {
+    return this.spending.delete(owner.id, id);
+  }
+
+  @Tool({
     name: 'summarize-spending',
     description:
       "One month's spending: the total, the total and count of each category, and the ten merchants with the highest totals. Amounts are won; cancellations and refunds are already subtracted",
@@ -128,6 +214,17 @@ export class SpendingTools {
     @CurrentOwner() owner: Owner,
   ) {
     return this.spending.compare(owner.id, month, baseMonth ?? shiftMonth(month, -1));
+  }
+
+  @Tool({
+    name: 'list-recurring',
+    description:
+      'Payments that repeat every month at the same amount, such as subscriptions: a merchant charged one amount in at least `minMonths` of the months looked at, and at most once in each of them. Bills whose amount changes from month to month are not included. Returns the months looked at and each payment with the months it was charged, the largest amount first',
+    inputSchema: listRecurringSchema,
+    annotations: { readOnlyHint: true },
+  })
+  listRecurring(input: z.infer<typeof listRecurringSchema>, _ctx: McpContext, @CurrentOwner() owner: Owner) {
+    return this.spending.listRecurring(owner.id, input);
   }
 
   @Tool({

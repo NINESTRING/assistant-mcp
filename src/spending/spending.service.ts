@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
-import { and, desc, eq, gte, ilike, inArray, lt, lte, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, ilike, inArray, lt, lte, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { merchantCategories, transactions } from '../database/schema.js';
 import type { Category } from './categories.js';
@@ -23,6 +23,22 @@ export interface SearchTransactionsQuery {
   limit: number;
 }
 
+/** The fields to change; the rest stay. `null` clears a card or a memo. */
+export interface TransactionChanges {
+  date?: string;
+  merchant?: string;
+  amount?: number;
+  category?: Category;
+  card?: string | null;
+  memo?: string | null;
+}
+
+export interface RecurringQuery {
+  months: number;
+  through?: string;
+  minMonths: number;
+}
+
 export interface CategoryTotal {
   category: string;
   total: number;
@@ -31,6 +47,17 @@ export interface CategoryTotal {
 
 const total = sql<number>`coalesce(sum(${transactions.amount}), 0)`.mapWith(Number);
 const count = sql<number>`count(*)`.mapWith(Number);
+
+/** A transaction as the tools show it. */
+const listed = {
+  id: transactions.id,
+  date: transactions.spentOn,
+  merchant: transactions.merchant,
+  amount: transactions.amount,
+  category: transactions.category,
+  card: transactions.card,
+  memo: transactions.memo,
+};
 
 /** Every method takes the owner, and never reads or changes another owner's transactions. */
 @Injectable()
@@ -112,19 +139,53 @@ export class SpendingService {
       conditions.push(ilike(transactions.merchant, `%${text.replace(/[\\%_]/g, '\\$&')}%`));
     }
     return this.db
-      .select({
-        id: transactions.id,
-        date: transactions.spentOn,
-        merchant: transactions.merchant,
-        amount: transactions.amount,
-        category: transactions.category,
-        card: transactions.card,
-        memo: transactions.memo,
-      })
+      .select(listed)
       .from(transactions)
       .where(and(...conditions))
       .orderBy(desc(transactions.spentOn), desc(transactions.id))
       .limit(limit);
+  }
+
+  /**
+   * Corrects one transaction. Its dedupe key stays, so importing its statement again neither adds it back nor
+   * restores the old values. A new merchant takes the category it is filed under, or is filed under the
+   * transaction's; a category given here is this transaction's alone.
+   */
+  update(owner: string, id: number, { date, merchant, amount, category, card, memo }: TransactionChanges) {
+    const merchantKey = merchant === undefined ? undefined : merchantKeyOf(merchant);
+    // A new merchant without a category: the category comes from the merchant, as on import.
+    const followsMerchant = merchantKey !== undefined && category === undefined;
+    return this.db.transaction(async (tx) => {
+      const [filed] = followsMerchant
+        ? await tx
+            .select({ category: merchantCategories.category })
+            .from(merchantCategories)
+            .where(and(eq(merchantCategories.ownerId, owner), eq(merchantCategories.merchantKey, merchantKey)))
+        : [];
+      const [updated] = await tx
+        .update(transactions)
+        .set({ spentOn: date, merchant, merchantKey, amount, category: category ?? filed?.category, card, memo })
+        .where(and(eq(transactions.ownerId, owner), eq(transactions.id, id)))
+        .returning(listed);
+      if (!updated) throw new NotFoundException(`There is no transaction ${id}`);
+      if (followsMerchant && !filed) {
+        await tx
+          .insert(merchantCategories)
+          .values({ ownerId: owner, merchantKey, category: updated.category })
+          .onConflictDoNothing();
+      }
+      return updated;
+    });
+  }
+
+  /** Deletes one transaction and returns it. Importing its statement again stores it again. */
+  async delete(owner: string, id: number) {
+    const [deleted] = await this.db
+      .delete(transactions)
+      .where(and(eq(transactions.ownerId, owner), eq(transactions.id, id)))
+      .returning(listed);
+    if (!deleted) throw new NotFoundException(`There is no transaction ${id}`);
+    return deleted;
   }
 
   /** A month's total, its categories and its ten largest merchants. The sums are PostgreSQL's. */
@@ -168,6 +229,46 @@ export class SpendingService {
       difference: sum(current) - sum(base),
       categories,
     };
+  }
+
+  /**
+   * Charges that repeat monthly at one amount, such as subscriptions: the same merchant and amount in at least
+   * `minMonths` of the `months` months ending with `through`, and never twice in one month. Without `through`, the
+   * window ends with the month of the newest transaction, so the server's clock plays no part.
+   */
+  async listRecurring(owner: string, { months, through, minMonths }: RecurringQuery) {
+    const [newest] = await this.db
+      .select({ month: sql<string | null>`to_char(max(${transactions.spentOn}), 'YYYY-MM')` })
+      .from(transactions)
+      .where(eq(transactions.ownerId, owner));
+    const last = through ?? newest.month;
+    if (!last) return { from: null, through: null, recurring: [] };
+    const from = shiftMonth(last, 1 - months);
+    const month = sql<string>`to_char(${transactions.spentOn}, 'YYYY-MM')`;
+    const chargedMonths = sql<number>`count(distinct ${month})`;
+    const recurring = await this.db
+      .select({
+        merchant: sql<string>`min(${transactions.merchant})`,
+        // At most one charge a month, so the latest is a single row.
+        category: sql<string>`(array_agg(${transactions.category} order by ${transactions.spentOn} desc))[1]`,
+        amount: transactions.amount,
+        months: sql<string[]>`array_agg(${month} order by ${month})`,
+        lastChargedOn: sql<string>`max(${transactions.spentOn})`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.ownerId, owner),
+          gt(transactions.amount, 0),
+          gte(transactions.spentOn, `${from}-01`),
+          lt(transactions.spentOn, `${shiftMonth(last, 1)}-01`),
+        ),
+      )
+      .groupBy(transactions.merchantKey, transactions.amount)
+      // Two charges of one amount in a month are purchases, not a subscription.
+      .having(and(gte(chargedMonths, minMonths), eq(count, chargedMonths)))
+      .orderBy(desc(transactions.amount), transactions.merchantKey);
+    return { from, through: last, recurring };
   }
 
   /** Files a merchant under a category from now on, and refiles what was already imported. */

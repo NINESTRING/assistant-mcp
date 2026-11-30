@@ -28,8 +28,11 @@ NestJS와 [`@nestjs/mcp`](https://docs.nestjs.com/mcp/overview)로 만들었고,
 | --- | --- | --- |
 | `import-transactions` | Tool (쓰기) | 명세서 거래를 한 번에 최대 200건 저장 |
 | `search-transactions` | Tool (읽기) | 기간·가맹점·카테고리로 거래 조회 |
+| `update-transaction` | Tool (쓰기) | 잘못 저장된 거래 한 건 수정 (명세서를 다시 넣어도 수정이 유지됨) |
+| `delete-transaction` | Tool (쓰기) | 거래 한 건 삭제 (명세서를 다시 넣으면 다시 저장됨) |
 | `summarize-spending` | Tool (읽기) | 한 달 총액, 카테고리별 합계, 지출 상위 가맹점 10곳 |
 | `compare-months` | Tool (읽기) | 두 달을 카테고리별로 비교 (기본은 전월) |
+| `list-recurring` | Tool (읽기) | 매달 같은 금액으로 나가는 구독 같은 정기 결제 찾기 |
 | `set-merchant-category` | Tool (쓰기) | 가맹점 카테고리를 바꾸고 과거 거래에도 반영 |
 | `analyze-month` | Prompt | 월간 분석 리포트 형식 |
 
