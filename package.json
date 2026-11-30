@@ -1,8 +1,8 @@
 {
   "name": "assistant-mcp",
   "version": "0.0.1",
-  "description": "",
-  "author": "",
+  "description": "개인 비서 MCP 서버 (NestJS) - 카드 지출 관리 등 도메인별 Tool 제공",
+  "author": "NINESTRING",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
